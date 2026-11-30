@@ -667,9 +667,10 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
 
   const isSpineGood = options.isSpineGood !== false;
   const spineColor = isSpineGood ? '#10B981' : '#EF4444'; // Emerald green vs Alert red
+  const baseScale = Math.max(1, Math.min(2.5, width / 320));
 
   // 2. Draw Skeleton Limbs and Bones
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.2 * baseScale;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -712,10 +713,10 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
 
     // Glowing spinal column line
     ctx.save();
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3.5 * baseScale;
     ctx.strokeStyle = spineColor;
     ctx.shadowColor = spineColor;
-    ctx.shadowBlur = 6;
+    ctx.shadowBlur = 6 * baseScale;
     ctx.beginPath();
     ctx.moveTo(midShoulderX, midShoulderY);
     ctx.lineTo(midHipX, midHipY);
@@ -724,12 +725,12 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
 
     // Upper and lower spine anchor points
     ctx.beginPath();
-    ctx.arc(midShoulderX, midShoulderY, 4, 0, 2 * Math.PI);
+    ctx.arc(midShoulderX, midShoulderY, 4 * baseScale, 0, 2 * Math.PI);
     ctx.fillStyle = spineColor;
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(midHipX, midHipY, 4, 0, 2 * Math.PI);
+    ctx.arc(midHipX, midHipY, 4 * baseScale, 0, 2 * Math.PI);
     ctx.fillStyle = spineColor;
     ctx.fill();
   }
@@ -744,14 +745,14 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
     const p = toPipPixels(lm);
     const isCore = (i === 11 || i === 12 || i === 23 || i === 24);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, isCore ? 3.5 : 2.5, 0, 2 * Math.PI);
+    ctx.arc(p.x, p.y, (isCore ? 3.5 : 2.5) * baseScale, 0, 2 * Math.PI);
     ctx.fillStyle = isCore ? '#FACC15' : '#38BDF8';
     ctx.fill();
   }
 
   // 5. Minimal Corner Watermark
   ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.font = '8px monospace';
+  ctx.font = `${Math.round(8 * baseScale)}px monospace`;
   ctx.textAlign = 'left';
-  ctx.fillText('POSTERIOR 3D', 8, 14);
+  ctx.fillText('POSTERIOR 3D', 8 * baseScale, 14 * baseScale);
 }

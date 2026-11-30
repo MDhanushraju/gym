@@ -64,6 +64,9 @@ export default function LiveCoachSession({
   const secondaryCanvasRef = useRef(null);
   const lastSecondaryLandmarksRef = useRef(null);
   const secondaryImageRef = useRef(null);
+  const [dualViewMode, setDualViewMode] = useState('split'); // 'split' (dedicated separate screens) | 'pip' (floating overlay)
+  const dualViewModeRef = useRef('split');
+  useEffect(() => { dualViewModeRef.current = dualViewMode; }, [dualViewMode]);
   const backChecklistRef = useRef(null);
 
   // Formanti State Machine & Repetition Telemetry
@@ -212,6 +215,7 @@ export default function LiveCoachSession({
         setSecondaryMetadata(msg.metadata);
         setIncludeBackCheck(true);
         includeBackCheckRef.current = true;
+        setDualViewMode('split');
         setShowSecondaryPip(true);
         showSecondaryPipRef.current = true;
         voiceCoach.speak('Back camera connected. Dual tracking enabled.');
@@ -918,10 +922,19 @@ export default function LiveCoachSession({
             }
           }
 
-          // 3. Render Secondary Camera PIP Exoskeleton if connected & enabled
-          if (isSecondaryConnectedRef.current && showSecondaryPipRef.current && secondaryCanvasRef.current) {
+          // 3. Render Secondary Camera Exoskeleton (Separate Screen or PIP)
+          if (isSecondaryConnectedRef.current && (dualViewModeRef.current === 'split' || showSecondaryPipRef.current) && secondaryCanvasRef.current) {
             try {
               const secCanvas = secondaryCanvasRef.current;
+              const secContainer = secCanvas.parentElement;
+              if (secContainer) {
+                const targetW = secContainer.clientWidth || (dualViewModeRef.current === 'split' ? 640 : 240);
+                const targetH = secContainer.clientHeight || (dualViewModeRef.current === 'split' ? 480 : 175);
+                if (secCanvas.width !== targetW || secCanvas.height !== targetH) {
+                  secCanvas.width = targetW;
+                  secCanvas.height = targetH;
+                }
+              }
               const secCtx = secCanvas.getContext('2d');
               if (secCtx) {
                 const curBackCheck = backChecklistRef.current;
@@ -1330,12 +1343,62 @@ export default function LiveCoachSession({
       {/* MAIN LIVE WORKSPACE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
-        {/* Main Camera Viewport with Canvas Overlay (Spans 12 cols in Big Screen mode, or 8 cols in Standard) */}
-        <div className={isBigScreen ? "lg:col-span-12 flex flex-col gap-4" : "lg:col-span-8 flex flex-col gap-4"}>
+        {/* Main Camera Workspace: Spans 12 cols in Big Screen mode or Dual-Screen Split mode, 8 cols in Standard */}
+        <div className={isBigScreen || (isSecondaryConnected && dualViewMode === 'split') ? "lg:col-span-12 flex flex-col gap-4" : "lg:col-span-8 flex flex-col gap-4"}>
           
-          <div className={`relative w-full rounded-3xl overflow-hidden bg-[#1A1B35] border border-[#E2D9F3] shadow-md flex items-center justify-center transition-all duration-300 ${
-            isBigScreen ? 'h-[76vh] min-h-[540px]' : 'aspect-video min-h-[440px]'
-          }`}>
+          {/* Dual-Camera Perspective Switcher Bar (Appears when 2nd device is connected) */}
+          {isSecondaryConnected && (
+            <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-white shadow-sm flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse shrink-0" />
+                <span className="text-xs font-bold tracking-wide">
+                  Dual-Perspective Mode Active: Front & Back Synchronized ({dualCameraSessionId})
+                </span>
+                <span className="text-[10px] font-mono text-[#38BDF8] bg-sky-950/80 px-2 py-0.5 rounded-full border border-sky-800/60 font-semibold hidden sm:inline">
+                  {syncDeltaMs}ms sync
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDualViewMode('split')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                    dualViewMode === 'split'
+                      ? 'bg-[#7F00FF] text-white shadow-sm'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                  }`}
+                  title="Show both camera feeds as separate screens"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Separate Screens</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDualViewMode('pip')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                    dualViewMode === 'pip'
+                      ? 'bg-[#7F00FF] text-white shadow-sm'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                  }`}
+                  title="Show back camera as floating Picture-in-Picture"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>PIP Overlay</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Dual Camera Layout Container (Grid when in separate screen mode, single card otherwise) */}
+          <div className={isSecondaryConnected && dualViewMode === 'split' ? "grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch" : "w-full"}>
+            
+            {/* SCREEN 1: FRONT CAMERA (PRIMARY VIEW) */}
+            <div className={`relative w-full rounded-3xl overflow-hidden bg-[#1A1B35] border border-[#E2D9F3] shadow-md flex items-center justify-center transition-all duration-300 ${
+              isBigScreen 
+                ? 'h-[76vh] min-h-[540px]' 
+                : (isSecondaryConnected && dualViewMode === 'split' ? 'aspect-video min-h-[380px]' : 'aspect-video min-h-[440px]')
+            }`}>
             
             {/* The Video Element - ALWAYS mounted to avoid null refs; hidden in demo simulation mode */}
             <video
@@ -1388,7 +1451,7 @@ export default function LiveCoachSession({
               </div>
 
               {/* Dual-Camera Active Badge & PIP Quick Toggle */}
-              {isSecondaryConnected && (
+              {isSecondaryConnected ? (
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <div className="px-3 py-1 rounded-full bg-[#16A34A] text-white text-xs font-bold shadow-sm flex items-center gap-1.5">
                     <Wifi className="w-3.5 h-3.5" />
@@ -1397,18 +1460,27 @@ export default function LiveCoachSession({
 
                   <button
                     type="button"
-                    onClick={() => setShowSecondaryPip(prev => !prev)}
-                    className={`px-3 py-1 rounded-full text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer ${
-                      showSecondaryPip
-                        ? 'bg-[#0284C7] hover:bg-[#0369A1] text-white'
-                        : 'bg-[#FFFFFF]/90 hover:bg-[#F3F0FF] border border-[#E2D9F3] text-[#2F3159]'
-                    }`}
-                    title="Toggle live Picture-in-Picture of 2nd Camera"
+                    onClick={() => setDualViewMode(prev => prev === 'split' ? 'pip' : 'split')}
+                    className="px-3 py-1 rounded-full text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer bg-[#0284C7] hover:bg-[#0369A1] text-white"
+                    title={dualViewMode === 'split' ? 'Switch to PIP overlay' : 'Switch to separate side-by-side screens'}
                   >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>{showSecondaryPip ? '📱 2nd Cam (PIP ON)' : '📱 Show 2nd Cam PIP'}</span>
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{dualViewMode === 'split' ? '📱 Switch to PIP' : '🖥️ Separate Screens'}</span>
                   </button>
                 </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDualCameraModalOpen(true);
+                    dualCameraClient.createSession(exercise.id, dualCameraSessionId);
+                  }}
+                  className="px-3 py-1 rounded-full text-xs font-bold bg-[#EDE9FE]/95 hover:bg-[#DDD6FE] text-[#7F00FF] border border-[#DDD6FE] shadow-sm transition-all flex items-center gap-1.5 cursor-pointer touch-manipulation min-h-[32px]"
+                  title="Pair a second phone to see a separate back-view camera screen"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Pair 2nd Phone (Back View)</span>
+                </button>
               )}
 
               {/* Touch-Friendly Switch Camera Button directly on live camera view */}
@@ -1707,8 +1779,8 @@ export default function LiveCoachSession({
               </div>
             )}
 
-            {/* Live Secondary Back-Camera PIP Display (Phone #2 with Real-time Exoskeleton) */}
-            {isSecondaryConnected && showSecondaryPip && (
+            {/* Live Secondary Back-Camera PIP Display (Phone #2 with Real-time Exoskeleton) - Rendered only in PIP mode */}
+            {isSecondaryConnected && dualViewMode === 'pip' && showSecondaryPip && (
               <div 
                 className={`absolute z-30 transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-900/95 backdrop-blur-md flex flex-col ${
                   secondaryPipExpanded 
@@ -1727,6 +1799,15 @@ export default function LiveCoachSession({
                     <span className="text-[10px] font-mono text-[#38BDF8] mr-1">
                       {syncDeltaMs}ms
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setDualViewMode('split')}
+                      className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-[10px] text-white flex items-center gap-1 cursor-pointer"
+                      title="Expand to separate side-by-side screen"
+                    >
+                      <Layers className="w-3 h-3" />
+                      <span>Separate</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setSecondaryPipExpanded(prev => !prev)}
@@ -1752,8 +1833,6 @@ export default function LiveCoachSession({
                 <div className="relative flex-1 w-full bg-[#020617] overflow-hidden flex items-center justify-center">
                   <canvas
                     ref={secondaryCanvasRef}
-                    width={secondaryPipExpanded ? 340 : 240}
-                    height={secondaryPipExpanded ? 240 : 175}
                     className="w-full h-full object-contain"
                   />
                 </div>
@@ -1808,6 +1887,89 @@ export default function LiveCoachSession({
               </button>
             </div>
           </div>
+
+          {/* SCREEN 2: DEDICATED SEPARATE BACK CAMERA SCREEN (Phone #2 - Split Screen Mode) */}
+          {isSecondaryConnected && dualViewMode === 'split' && (
+            <div className="relative w-full rounded-3xl overflow-hidden bg-[#0F172A] border-2 border-[#38BDF8]/40 shadow-xl flex flex-col justify-between transition-all duration-300 aspect-video min-h-[380px]">
+              
+              {/* Screen 2 Top Header Bar */}
+              <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900/95 border-b border-slate-800 text-white select-none z-10 flex-wrap gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg bg-sky-950 border border-sky-800/80 flex items-center justify-center text-[#38BDF8]">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold leading-tight">
+                      <span>Back View (Phone #2)</span>
+                      <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse ml-0.5 shrink-0" />
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      Session: {dualCameraSessionId}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono text-[#38BDF8] bg-sky-950/80 px-2.5 py-0.5 rounded-full border border-sky-800/60 font-semibold">
+                    ● {syncDeltaMs}ms sync
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDualViewMode('pip')}
+                    className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
+                    title="Switch to compact Picture-in-Picture mode"
+                  >
+                    <Minimize2 className="w-3 h-3" />
+                    <span>PIP Mode</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dualCameraClient.send({ type: 'leave_session' });
+                      setIsSecondaryConnected(false);
+                      isSecondaryConnectedRef.current = false;
+                      lastSecondaryLandmarksRef.current = null;
+                      secondaryImageRef.current = null;
+                      voiceCoach.speak('Back camera disconnected.');
+                    }}
+                    className="p-1 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
+                    title="Disconnect Phone #2"
+                    aria-label="Disconnect Phone #2"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Screen 2 Canvas Viewport */}
+              <div className="relative flex-1 w-full bg-[#020617] overflow-hidden flex items-center justify-center">
+                <canvas
+                  ref={secondaryCanvasRef}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+
+              {/* Screen 2 Biomechanical Posture Checklist Bar */}
+              <div className="flex items-center justify-between px-4 py-2 bg-slate-900/95 text-xs border-t border-slate-800/90 flex-wrap gap-2 z-10">
+                <div className="flex items-center gap-3">
+                  <span className={backChecklist?.spineNeutrality?.type === 'good' ? "text-[#10B981] font-bold flex items-center gap-1" : "text-[#F59E0B] font-bold flex items-center gap-1"}>
+                    <span>Spine:</span>
+                    <span>{backChecklist?.spineNeutrality?.status || 'Correct (0° Tilt)'}</span>
+                  </span>
+                  <span className={backChecklist?.scapularRetraction?.type === 'good' ? "text-[#38BDF8] font-bold flex items-center gap-1" : "text-[#F59E0B] font-bold flex items-center gap-1"}>
+                    <span>Scapula:</span>
+                    <span>{backChecklist?.scapularRetraction?.status || 'Active'}</span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+                  <span>Real-Time 3D Exoskeleton</span>
+                </div>
+              </div>
+
+            </div>
+          )}
+        </div>
 
           {/* Live Real-time AI Coach Cue (Positioned Outside Camera Screen) */}
           {coachMessage && (
@@ -1920,8 +2082,8 @@ export default function LiveCoachSession({
 
         </div>
 
-        {/* Right Column: Live Movement Check & Rep Counter (Spans 4 cols in Standard, or 12 cols responsive grid below in Big Screen) */}
-        <div className={isBigScreen ? "lg:col-span-12 grid grid-cols-1 md:grid-cols-3 gap-5 mt-2" : "lg:col-span-4 flex flex-col gap-5"}>
+        {/* Right Column: Live Movement Check & Rep Counter (Spans 4 cols in Standard, or 12 cols responsive grid below in Big Screen / Dual Screen) */}
+        <div className={isBigScreen || (isSecondaryConnected && dualViewMode === 'split') ? "lg:col-span-12 grid grid-cols-1 md:grid-cols-3 gap-5 mt-2" : "lg:col-span-4 flex flex-col gap-5"}>
           
           {/* ========================================================================= */}
           {/* REPETITION COUNTER CARD (VALID REPS VS INVALID REPS BREAKDOWN)            */}
