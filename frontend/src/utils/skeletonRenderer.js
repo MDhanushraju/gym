@@ -584,18 +584,39 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
   const width = options.width || canvas?.width || 260;
   const height = options.height || canvas?.height || 160;
 
-  // 1. Draw live camera preview if available, otherwise dark obsidian cybernetic grid
+  // 1. Draw live camera preview preserving exact aspect ratio, otherwise dark obsidian cybernetic grid
   ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(0, 0, width, height);
 
   const previewImg = options.previewImage;
   const hasLivePreview = previewImg && (previewImg.complete || previewImg.width > 0) && (previewImg.naturalWidth > 0 || previewImg.width > 0);
 
+  let drawX = 0;
+  let drawY = 0;
+  let drawW = width;
+  let drawH = height;
+
   if (hasLivePreview) {
+    const srcW = previewImg.naturalWidth || previewImg.width || options.videoWidth || width;
+    const srcH = previewImg.naturalHeight || previewImg.height || options.videoHeight || height;
+    if (srcW > 0 && srcH > 0) {
+      const scale = Math.min(width / srcW, height / srcH);
+      drawW = srcW * scale;
+      drawH = srcH * scale;
+      drawX = (width - drawW) / 2;
+      drawY = (height - drawH) / 2;
+    }
+
     try {
-      ctx.drawImage(previewImg, 0, 0, width, height);
-      // Subtle darkening overlay so the skeleton pops with high contrast
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-      ctx.fillRect(0, 0, width, height);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(previewImg, drawX, drawY, drawW, drawH);
+      ctx.restore();
+      // Very light darkening tint so video stays vivid and exoskeleton pops cleanly
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+      ctx.fillRect(drawX, drawY, drawW, drawH);
     } catch (e) {
       ctx.fillStyle = '#0F172A';
       ctx.fillRect(0, 0, width, height);
@@ -625,12 +646,13 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
     }
   }
 
-  // Central Vertical Reference Guideline (Plumb line for spinal vertical alignment)
+  // Central Vertical Reference Guideline (Plumb line centered inside the video viewport)
+  const centerX = drawX + drawW / 2;
   ctx.strokeStyle = hasLivePreview ? 'rgba(56, 189, 248, 0.4)' : 'rgba(56, 189, 248, 0.25)';
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
-  ctx.moveTo(width / 2, 8);
-  ctx.lineTo(width / 2, height - 8);
+  ctx.moveTo(centerX, drawY + 8);
+  ctx.lineTo(centerX, drawY + drawH - 8);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -655,19 +677,19 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
     return;
   }
 
-  // Coordinate projection to PIP viewport
+  // Coordinate projection aligned pixel-for-pixel with the aspect-preserved video rectangle
   const toPipPixels = (lm) => {
     if (!lm) return { x: 0, y: 0, visibility: 0 };
     return {
-      x: lm.x * width,
-      y: lm.y * height,
+      x: drawX + lm.x * drawW,
+      y: drawY + lm.y * drawH,
       visibility: lm.visibility !== undefined ? lm.visibility : 1
     };
   };
 
   const isSpineGood = options.isSpineGood !== false;
   const spineColor = isSpineGood ? '#10B981' : '#EF4444'; // Emerald green vs Alert red
-  const baseScale = Math.max(1, Math.min(2.5, width / 320));
+  const baseScale = Math.max(1, Math.min(2.5, drawW / 320));
 
   // 2. Draw Skeleton Limbs and Bones
   ctx.lineWidth = 2.2 * baseScale;
@@ -706,10 +728,10 @@ export function drawSecondaryExoskeletonPIP(ctx, landmarks, options = {}) {
   const rightHip = landmarks[24];
 
   if (leftShoulder && rightShoulder && leftHip && rightHip) {
-    const midShoulderX = ((leftShoulder.x + rightShoulder.x) / 2) * width;
-    const midShoulderY = ((leftShoulder.y + rightShoulder.y) / 2) * height;
-    const midHipX = ((leftHip.x + rightHip.x) / 2) * width;
-    const midHipY = ((leftHip.y + rightHip.y) / 2) * height;
+    const midShoulderX = drawX + ((leftShoulder.x + rightShoulder.x) / 2) * drawW;
+    const midShoulderY = drawY + ((leftShoulder.y + rightShoulder.y) / 2) * drawH;
+    const midHipX = drawX + ((leftHip.x + rightHip.x) / 2) * drawW;
+    const midHipY = drawY + ((leftHip.y + rightHip.y) / 2) * drawH;
 
     // Glowing spinal column line
     ctx.save();

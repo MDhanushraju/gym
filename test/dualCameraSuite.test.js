@@ -363,17 +363,19 @@ await runWebSocketServerTests();
   assert.ok(linesDrawn > 10, 'Must draw skeletal bone connections in PIP');
   assert.ok(arcsDrawn >= 10, 'Must draw joint dots and spinal anchors in PIP');
 
-  // 6C: Live camera preview frame drawing
+  // 6C: Live camera preview frame drawing (aspect-ratio preserved)
   calls.length = 0;
   mockCtx.drawImage = (...args) => calls.push(['drawImage', ...args]);
-  const mockPreviewImg = { complete: true, naturalWidth: 160, naturalHeight: 120 };
+  const mockPreviewImg = { complete: true, naturalWidth: 480, naturalHeight: 270 };
   drawSecondaryExoskeletonPIP(mockCtx, mockLandmarks, {
     width: 240,
     height: 160,
     previewImage: mockPreviewImg
   });
-  const hasDrawImage = calls.some(c => c[0] === 'drawImage');
-  assert.ok(hasDrawImage, 'Must render live camera video frame from Phone 2 when previewImage is present');
+  const drawImgCall = calls.find(c => c[0] === 'drawImage');
+  assert.ok(drawImgCall, 'Must render live camera video frame from Phone 2 when previewImage is present');
+  assert.strictEqual(drawImgCall[4], 240, 'Draw width should fit canvas width');
+  assert.strictEqual(drawImgCall[5], 135, 'Draw height must preserve 16:9 aspect ratio without squashing');
   console.log('✓ Test 6: Secondary Camera PIP exoskeleton rendering verified');
 }
 

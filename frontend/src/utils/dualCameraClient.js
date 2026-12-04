@@ -335,7 +335,11 @@ export class DualCameraClient {
     };
 
     if (previewFrame) {
-      payload.previewFrame = previewFrame;
+      // Skip attaching preview image if WebSocket send queue is backed up to prevent video stutter/lag
+      const buffered = this.ws ? this.ws.bufferedAmount : 0;
+      if (buffered <= 48 * 1024) {
+        payload.previewFrame = previewFrame;
+      }
     }
 
     this.send(payload);

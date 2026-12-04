@@ -227,22 +227,37 @@ export default function BackCameraNode({
             fpsTimerRef.current.lastTime = now;
           }
 
-          // Capture a lightweight compressed JPEG thumbnail (~4KB) at ~10 FPS for live screen sharing PIP
+          // Capture a crisp, aspect-ratio-preserved JPEG frame (~15 FPS) for live Screen 2 display
           let previewFrame = null;
-          const vw = video.videoWidth || video.clientWidth || 640;
-          const vh = video.videoHeight || video.clientHeight || 480;
-          if (now - lastThumbnailTimeRef.current >= 100 && vw > 0 && vh > 0) {
+          const hasNativeSize = video.videoWidth > 0 && video.videoHeight > 0;
+          const vw = hasNativeSize ? video.videoWidth : (video.clientWidth || 640);
+          const vh = hasNativeSize ? video.videoHeight : (video.clientHeight || 480);
+          if (hasNativeSize && now - lastThumbnailTimeRef.current >= 66) {
             lastThumbnailTimeRef.current = now;
             try {
+              const maxDim = 480;
+              const scale = Math.min(1, maxDim / Math.max(vw, vh));
+              const targetW = Math.max(2, Math.round((vw * scale) / 2) * 2);
+              const targetH = Math.max(2, Math.round((vh * scale) / 2) * 2);
+
               if (!thumbnailCanvasRef.current) {
                 thumbnailCanvasRef.current = document.createElement('canvas');
-                thumbnailCanvasRef.current.width = 160;
-                thumbnailCanvasRef.current.height = 120;
               }
               const tCanvas = thumbnailCanvasRef.current;
+              if (tCanvas.width !== targetW || tCanvas.height !== targetH) {
+                tCanvas.width = targetW;
+                tCanvas.height = targetH;
+              }
               const tCtx = tCanvas.getContext('2d');
-              tCtx.drawImage(video, 0, 0, tCanvas.width, tCanvas.height);
-              previewFrame = tCanvas.toDataURL('image/jpeg', 0.4);
+              tCtx.imageSmoothingEnabled = true;
+              tCtx.imageSmoothingQuality = 'high';
+              tCtx.drawImage(video, 0, 0, targetW, targetH);
+
+              previewFrame = tCanvas.toDataURL('image/jpeg', 0.72);
+              // Safety cap under Render's 64 KB WebSocket payload limit
+              if (previewFrame.length > 48000) {
+                previewFrame = tCanvas.toDataURL('image/jpeg', 0.55);
+              }
             } catch (snapErr) {
               // Ignore cross-origin or canvas read errors
             }

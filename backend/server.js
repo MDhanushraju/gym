@@ -2,7 +2,7 @@ import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
-const MAX_MESSAGE_SIZE = 64 * 1024; // 64 KB safety limit
+const MAX_MESSAGE_SIZE = 256 * 1024; // 256 KB safety limit
 const SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutes session lifetime
 const CLEANUP_INTERVAL_MS = 60 * 1000; // 1 minute cleanup interval
 
