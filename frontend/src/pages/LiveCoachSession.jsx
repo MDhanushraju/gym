@@ -1553,7 +1553,7 @@ export default function LiveCoachSession({
             )}
 
             {/* Top Watermark / Status Badges */}
-            <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2">
+            <div className="absolute top-4 left-4 right-36 sm:right-44 z-20 flex flex-wrap items-center gap-2">
               <div className="px-3 py-1 rounded-full bg-[#FFFFFF]/95 backdrop-blur-sm border border-[#E2D9F3] text-xs font-semibold text-[#2F3159] shadow-sm flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-[#16A34A] animate-pulse" />
                 <span>{isDemoStream ? 'Simulation Active' : (facingMode === 'environment' ? 'Rear Camera Active' : 'Front Camera Active')}</span>
@@ -1636,9 +1636,33 @@ export default function LiveCoachSession({
               )}
             </div>
 
+            {/* Compact ~2% On-Screen Live Rep Counter HUD (Top-Right of Screen 1) */}
+            <div
+              className="absolute top-4 right-4 z-20 pointer-events-none select-none bg-[#0F1020]/75 backdrop-blur-md border border-white/20 rounded-2xl px-3 py-2 shadow-xl flex items-center gap-2.5 text-white"
+              aria-label="Live repetition count on screen"
+            >
+              <div className="text-center pr-2 border-r border-white/15">
+                <span className="text-2xl sm:text-3xl font-black leading-none tabular-nums block text-white">
+                  {validReps}
+                </span>
+                <span className="text-[9px] font-bold uppercase tracking-widest text-[#BBF7D0] block mt-0.5">
+                  REPS
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 text-[10px] font-bold leading-tight">
+                <span className="text-[#4ADE80]">✓ {completedCleanReps} Opt</span>
+                {completedImperfectReps > 0 && (
+                  <span className="text-[#FBBF24]">⚠ {completedImperfectReps} Imp</span>
+                )}
+                <span className="text-[#C4B5FD] font-mono">
+                  {isSquatExercise ? `${depthPercentage}%` : `${liveAngle ?? 160}°`}
+                </span>
+              </div>
+            </div>
+
             {/* Live Pose Data Monitor Panel (Requirements 3 & 8) */}
             {showDebugHUD && (
-              <div className="absolute top-14 right-4 z-30 w-80 sm:w-96 p-4 rounded-3xl bg-[#0F1020]/95 backdrop-blur-md border border-[#7F00FF]/50 text-white font-mono text-[11px] shadow-2xl animate-fade-in max-h-[85vh] overflow-y-auto">
+              <div className="absolute top-20 right-4 z-30 w-80 sm:w-96 p-4 rounded-3xl bg-[#0F1020]/95 backdrop-blur-md border border-[#7F00FF]/50 text-white font-mono text-[11px] shadow-2xl animate-fade-in max-h-[80vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-3">
                   <span className="font-bold text-[#BBF7D0] flex items-center gap-1.5 text-xs">
                     <Activity className="w-4 h-4 text-[#16A34A]" />
