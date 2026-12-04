@@ -32,7 +32,7 @@ export default function Navbar({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[#3D406E] bg-[#2F3159] shadow-md transition-colors duration-300">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      <div className={`${currentScreen === 'live-coach' ? 'w-full px-3 sm:px-6 lg:px-8' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'} h-20 flex items-center justify-between transition-all duration-300`}>
         
         {/* Brand Logo */}
         <div 

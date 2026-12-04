@@ -5,8 +5,10 @@ import {
   Sparkles, Compass, Eye, ShieldCheck, Play, Pause, ChevronRight, 
   PlayCircle, ToggleLeft, ToggleRight, Layers, HelpCircle, SwitchCamera,
   Flame, Gauge, Award, CheckSquare, TrendingUp, Check, XCircle, Info,
-  Maximize2, Minimize2, Download, Smartphone, QrCode, Wifi, WifiOff, X
+  Maximize2, Minimize2, Download, Smartphone, QrCode, Wifi, WifiOff, X,
+  Copy, Plus, Columns, Monitor
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { drawSkeletonOnCanvas, drawSecondaryExoskeletonPIP } from '../utils/skeletonRenderer';
 import { detectPoseForVideoFrame, initPoseLandmarker, generateKinematicLandmarks, isLandmarkerReady, getInitError, resetPoseLandmarker } from '../utils/poseDetection';
 import { analyzeFrontView, analyzeBackView } from '../utils/angleCalculator';
@@ -64,9 +66,15 @@ export default function LiveCoachSession({
   const secondaryCanvasRef = useRef(null);
   const lastSecondaryLandmarksRef = useRef(null);
   const secondaryImageRef = useRef(null);
-  const [dualViewMode, setDualViewMode] = useState('split'); // 'split' (dedicated separate screens) | 'pip' (floating overlay)
+  const [isDualScreenOpen, setIsDualScreenOpen] = useState(false);
+  const [dualViewMode, setDualViewMode] = useState('split'); // 'split' (2 screens side-by-side) | 'tab1' | 'tab2'
   const dualViewModeRef = useRef('split');
+  const isDualScreenOpenRef = useRef(false);
   useEffect(() => { dualViewModeRef.current = dualViewMode; }, [dualViewMode]);
+  useEffect(() => { isDualScreenOpenRef.current = isDualScreenOpen; }, [isDualScreenOpen]);
+  const [inlineQrUrl, setInlineQrUrl] = useState('');
+  const [copiedJoinCode, setCopiedJoinCode] = useState(false);
+  const [isWsConnected, setIsWsConnected] = useState(dualCameraClient.isConnected);
   const backChecklistRef = useRef(null);
 
   // Formanti State Machine & Repetition Telemetry
@@ -199,10 +207,33 @@ export default function LiveCoachSession({
   useEffect(() => { showSecondaryPipRef.current = showSecondaryPip; }, [showSecondaryPip]);
   useEffect(() => { backChecklistRef.current = backChecklist; }, [backChecklist]);
 
+  // Generate inline QR code for Screen 2 embedded pairing panel
+  const wsParamInline = encodeURIComponent(dualCameraClient.url || '');
+  const joinUrlInline = typeof window !== 'undefined'
+    ? `${window.location.origin}${window.location.pathname}?join=${dualCameraSessionId}&ws=${wsParamInline}`
+    : `https://mdhanushraju.github.io/gym/?join=${dualCameraSessionId}`;
+
+  useEffect(() => {
+    if (dualCameraSessionId) {
+      QRCode.toDataURL(joinUrlInline, {
+        width: 200,
+        margin: 2,
+        color: { dark: '#2F3159', light: '#FFFFFF' }
+      })
+        .then(url => setInlineQrUrl(url))
+        .catch(() => {});
+    }
+  }, [dualCameraSessionId, joinUrlInline]);
+
   // Dual-Camera WebSocket Event Subscriptions
   useEffect(() => {
     // Pre-create session in background so QR code and pairing code are instant
     dualCameraClient.createSession(exercise.id, dualCameraSessionId);
+    setIsWsConnected(dualCameraClient.isConnected);
+
+    const unsubConnectionChanged = dualCameraClient.on('connection_changed', (msg) => {
+      setIsWsConnected(Boolean(msg.isConnected));
+    });
 
     const unsubSessionCreated = dualCameraClient.on('session_created', (msg) => {
       setDualCameraSessionId(msg.sessionId);
@@ -215,9 +246,10 @@ export default function LiveCoachSession({
         setSecondaryMetadata(msg.metadata);
         setIncludeBackCheck(true);
         includeBackCheckRef.current = true;
+        setIsDualScreenOpen(true);
+        isDualScreenOpenRef.current = true;
         setDualViewMode('split');
-        setShowSecondaryPip(true);
-        showSecondaryPipRef.current = true;
+        dualViewModeRef.current = 'split';
         voiceCoach.speak('Back camera connected. Dual tracking enabled.');
       }
     });
@@ -273,6 +305,7 @@ export default function LiveCoachSession({
     });
 
     return () => {
+      unsubConnectionChanged();
       unsubSessionCreated();
       unsubPeerConnected();
       unsubPeerDisconnected();
@@ -922,14 +955,14 @@ export default function LiveCoachSession({
             }
           }
 
-          // 3. Render Secondary Camera Exoskeleton (Separate Screen or PIP)
-          if (isSecondaryConnectedRef.current && (dualViewModeRef.current === 'split' || showSecondaryPipRef.current) && secondaryCanvasRef.current) {
+          // 3. Render Secondary Camera Exoskeleton on its dedicated Screen 2 canvas
+          if (isSecondaryConnectedRef.current && isDualScreenOpenRef.current && dualViewModeRef.current !== 'tab1' && secondaryCanvasRef.current) {
             try {
               const secCanvas = secondaryCanvasRef.current;
               const secContainer = secCanvas.parentElement;
               if (secContainer) {
-                const targetW = secContainer.clientWidth || (dualViewModeRef.current === 'split' ? 640 : 240);
-                const targetH = secContainer.clientHeight || (dualViewModeRef.current === 'split' ? 480 : 175);
+                const targetW = secContainer.clientWidth || 640;
+                const targetH = secContainer.clientHeight || 480;
                 if (secCanvas.width !== targetW || secCanvas.height !== targetH) {
                   secCanvas.width = targetW;
                   secCanvas.height = targetH;
@@ -1178,8 +1211,8 @@ export default function LiveCoachSession({
   const stateBadge = getStateBadge();
 
   return (
-    <div className={`mx-auto py-6 animate-fade-in transition-all duration-300 ${
-      isBigScreen ? 'max-w-[1720px] px-2 sm:px-6' : 'max-w-7xl px-4 sm:px-6 lg:px-8'
+    <div className={`w-full mx-auto py-4 sm:py-5 animate-fade-in transition-all duration-300 ${
+      isBigScreen ? 'px-2 sm:px-4' : 'px-3 sm:px-6 lg:px-8'
     }`}>
       
       {/* Top Header */}
@@ -1341,63 +1374,139 @@ export default function LiveCoachSession({
       )}
 
       {/* MAIN LIVE WORKSPACE */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         
-        {/* Main Camera Workspace: Spans 12 cols in Big Screen mode or Dual-Screen Split mode, 8 cols in Standard */}
-        <div className={isBigScreen || (isSecondaryConnected && dualViewMode === 'split') ? "lg:col-span-12 flex flex-col gap-4" : "lg:col-span-8 flex flex-col gap-4"}>
+        {/* Main Camera Workspace: Full 12 cols in Big Screen or Dual-Screen mode; 8/9 cols in Single Screen */}
+        <div className={isBigScreen || isDualScreenOpen ? "lg:col-span-12 flex flex-col gap-4" : "lg:col-span-8 xl:col-span-9 flex flex-col gap-4"}>
           
-          {/* Dual-Camera Perspective Switcher Bar (Appears when 2nd device is connected) */}
-          {isSecondaryConnected && (
-            <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-white shadow-sm flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse shrink-0" />
-                <span className="text-xs font-bold tracking-wide">
-                  Dual-Perspective Mode Active: Front & Back Synchronized ({dualCameraSessionId})
-                </span>
-                <span className="text-[10px] font-mono text-[#38BDF8] bg-sky-950/80 px-2 py-0.5 rounded-full border border-sky-800/60 font-semibold hidden sm:inline">
-                  {syncDeltaMs}ms sync
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
+          {/* Dual-Tab Studio Bar: Switch between Single Screen, Dual Side-by-Side Tabs, or Focus Tab */}
+          <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 rounded-2xl bg-[#1A1B35] border border-[#3D406E] text-white shadow-sm flex-wrap gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Tab 1: Primary Front Screen */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isDualScreenOpen) {
+                    setDualViewMode(prev => prev === 'tab1' ? 'split' : 'tab1');
+                  }
+                }}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                  !isDualScreenOpen || dualViewMode === 'split' || dualViewMode === 'tab1'
+                    ? 'bg-[#7F00FF] text-white shadow-sm'
+                    : 'bg-[#242647] hover:bg-[#313461] text-[#C5C8E6]'
+                }`}
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                <span>Screen 1: {isDemoStream ? 'Simulation' : (facingMode === 'environment' ? 'Rear Cam' : 'Front Cam')}</span>
+                <span className="w-2 h-2 rounded-full bg-[#16A34A] animate-pulse" />
+              </button>
+
+              {/* Tab 2: Secondary Back Screen (Separate Screen Tab) */}
+              {isDualScreenOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setDualViewMode(prev => prev === 'tab2' ? 'split' : 'tab2')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                    dualViewMode === 'split' || dualViewMode === 'tab2'
+                      ? 'bg-[#0284C7] text-white shadow-sm'
+                      : 'bg-[#242647] hover:bg-[#313461] text-[#C5C8E6]'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Screen 2: Back View ({dualCameraSessionId})</span>
+                  {isSecondaryConnected ? (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#10B981]/25 text-[#6EE7B7] font-mono text-[10px]">
+                      ● {syncDeltaMs}ms
+                    </span>
+                  ) : (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[10px]">
+                      Pair Ready
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDualScreenOpen(true);
+                    isDualScreenOpenRef.current = true;
+                    setDualViewMode('split');
+                    dualViewModeRef.current = 'split';
+                    dualCameraClient.createSession(exercise.id, dualCameraSessionId);
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#242647] hover:bg-[#7F00FF] text-[#EDE9FE] hover:text-white border border-[#7F00FF]/50 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  title="Open a separate second screen beside Screen 1 for Phone #2"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add 2nd Screen (Dual Tab)</span>
+                </button>
+              )}
+            </div>
+
+            {/* Right Tab Layout Controls when Dual Screen is open */}
+            {isDualScreenOpen && (
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setDualViewMode('split')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                     dualViewMode === 'split'
-                      ? 'bg-[#7F00FF] text-white shadow-sm'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                      ? 'bg-white text-[#1A1B35] shadow-sm'
+                      : 'bg-[#242647] hover:bg-[#313461] text-[#C5C8E6]'
                   }`}
-                  title="Show both camera feeds as separate screens"
+                  title="Show both screens side-by-side"
                 >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Separate Screens</span>
+                  <Columns className="w-3.5 h-3.5" />
+                  <span>Side-by-Side</span>
                 </button>
-
                 <button
                   type="button"
-                  onClick={() => setDualViewMode('pip')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    dualViewMode === 'pip'
-                      ? 'bg-[#7F00FF] text-white shadow-sm'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                  onClick={() => setDualViewMode('tab1')}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    dualViewMode === 'tab1'
+                      ? 'bg-white text-[#1A1B35] shadow-sm'
+                      : 'bg-[#242647] hover:bg-[#313461] text-[#C5C8E6]'
                   }`}
-                  title="Show back camera as floating Picture-in-Picture"
                 >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>PIP Overlay</span>
+                  Tab 1 Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDualViewMode('tab2')}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    dualViewMode === 'tab2'
+                      ? 'bg-white text-[#1A1B35] shadow-sm'
+                      : 'bg-[#242647] hover:bg-[#313461] text-[#C5C8E6]'
+                  }`}
+                >
+                  Tab 2 Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDualScreenOpen(false);
+                    isDualScreenOpenRef.current = false;
+                  }}
+                  className="p-1.5 rounded-xl bg-[#242647] hover:bg-red-500/20 text-slate-300 hover:text-red-300 transition-colors cursor-pointer"
+                  title="Close 2nd Screen tab"
+                  aria-label="Close 2nd Screen tab"
+                >
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* Dual Camera Layout Container (Grid when in separate screen mode, single card otherwise) */}
-          <div className={isSecondaryConnected && dualViewMode === 'split' ? "grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch" : "w-full"}>
+          {/* Dual Camera Layout Container (Side-by-Side 2-column grid in Dual Split mode) */}
+          <div className={isDualScreenOpen && dualViewMode === 'split' ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch" : "w-full"}>
             
-            {/* SCREEN 1: FRONT CAMERA (PRIMARY VIEW) */}
-            <div className={`relative w-full rounded-3xl overflow-hidden bg-[#1A1B35] border border-[#E2D9F3] shadow-md flex items-center justify-center transition-all duration-300 ${
+            {/* SCREEN 1: FRONT CAMERA (PRIMARY VIEW — clean, full-size, never embeds Screen 2 inside it) */}
+            <div className={`relative w-full rounded-3xl overflow-hidden bg-[#1A1B35] border border-[#E2D9F3] shadow-lg flex items-center justify-center transition-all duration-300 ${
+              isDualScreenOpen && dualViewMode === 'tab2' ? 'hidden' : ''
+            } ${
               isBigScreen 
-                ? 'h-[76vh] min-h-[540px]' 
-                : (isSecondaryConnected && dualViewMode === 'split' ? 'aspect-video min-h-[380px]' : 'aspect-video min-h-[440px]')
+                ? 'h-[78vh] min-h-[600px]' 
+                : (isDualScreenOpen && dualViewMode === 'split' ? 'min-h-[460px] lg:h-[62vh]' : 'min-h-[500px] lg:h-[68vh] xl:h-[72vh]')
             }`}>
             
             {/* The Video Element - ALWAYS mounted to avoid null refs; hidden in demo simulation mode */}
@@ -1450,36 +1559,22 @@ export default function LiveCoachSession({
                 <span>{isDemoStream ? 'Simulation Active' : (facingMode === 'environment' ? 'Rear Camera Active' : 'Front Camera Active')}</span>
               </div>
 
-              {/* Dual-Camera Active Badge & PIP Quick Toggle */}
-              {isSecondaryConnected ? (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <div className="px-3 py-1 rounded-full bg-[#16A34A] text-white text-xs font-bold shadow-sm flex items-center gap-1.5">
-                    <Wifi className="w-3.5 h-3.5" />
-                    <span>Dual-Cam Synced ({dualCameraSessionId})</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setDualViewMode(prev => prev === 'split' ? 'pip' : 'split')}
-                    className="px-3 py-1 rounded-full text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer bg-[#0284C7] hover:bg-[#0369A1] text-white"
-                    title={dualViewMode === 'split' ? 'Switch to PIP overlay' : 'Switch to separate side-by-side screens'}
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                    <span>{dualViewMode === 'split' ? '📱 Switch to PIP' : '🖥️ Separate Screens'}</span>
-                  </button>
-                </div>
-              ) : (
+              {/* Quick Add 2nd Screen Pill when Dual Tab isn't open yet */}
+              {!isDualScreenOpen && (
                 <button
                   type="button"
                   onClick={() => {
-                    setIsDualCameraModalOpen(true);
+                    setIsDualScreenOpen(true);
+                    isDualScreenOpenRef.current = true;
+                    setDualViewMode('split');
+                    dualViewModeRef.current = 'split';
                     dualCameraClient.createSession(exercise.id, dualCameraSessionId);
                   }}
                   className="px-3 py-1 rounded-full text-xs font-bold bg-[#EDE9FE]/95 hover:bg-[#DDD6FE] text-[#7F00FF] border border-[#DDD6FE] shadow-sm transition-all flex items-center gap-1.5 cursor-pointer touch-manipulation min-h-[32px]"
-                  title="Pair a second phone to see a separate back-view camera screen"
+                  title="Open a separate 2nd screen next to Screen 1"
                 >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Pair 2nd Phone (Back View)</span>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add 2nd Screen</span>
                 </button>
               )}
 
@@ -1779,76 +1874,6 @@ export default function LiveCoachSession({
               </div>
             )}
 
-            {/* Live Secondary Back-Camera PIP Display (Phone #2 with Real-time Exoskeleton) - Rendered only in PIP mode */}
-            {isSecondaryConnected && dualViewMode === 'pip' && showSecondaryPip && (
-              <div 
-                className={`absolute z-30 transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-900/95 backdrop-blur-md flex flex-col ${
-                  secondaryPipExpanded 
-                    ? 'top-4 right-4 w-[280px] sm:w-[340px] h-[200px] sm:h-[240px]' 
-                    : 'top-4 right-4 w-[190px] sm:w-[240px] h-[140px] sm:h-[175px]'
-                }`}
-              >
-                {/* PIP Header Bar */}
-                <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-800/90 border-b border-slate-700/60 text-white select-none">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                    <Smartphone className="w-3.5 h-3.5 text-[#38BDF8]" />
-                    <span className="truncate max-w-[100px] sm:max-w-none">Back View (2nd Cam)</span>
-                    <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse ml-0.5 shrink-0" />
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[10px] font-mono text-[#38BDF8] mr-1">
-                      {syncDeltaMs}ms
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setDualViewMode('split')}
-                      className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-[10px] text-white flex items-center gap-1 cursor-pointer"
-                      title="Expand to separate side-by-side screen"
-                    >
-                      <Layers className="w-3 h-3" />
-                      <span>Separate</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSecondaryPipExpanded(prev => !prev)}
-                      className="p-1 hover:bg-white/10 rounded transition-colors text-white/70 hover:text-white cursor-pointer"
-                      title={secondaryPipExpanded ? "Minimize PIP" : "Expand PIP"}
-                      aria-label="Toggle PIP size"
-                    >
-                      {secondaryPipExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowSecondaryPip(false)}
-                      className="p-1 hover:bg-white/10 rounded transition-colors text-white/70 hover:text-white cursor-pointer"
-                      title="Hide PIP"
-                      aria-label="Close PIP"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* PIP Canvas Viewport */}
-                <div className="relative flex-1 w-full bg-[#020617] overflow-hidden flex items-center justify-center">
-                  <canvas
-                    ref={secondaryCanvasRef}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-
-                {/* PIP Footer Form Mini-Badge */}
-                <div className="flex items-center justify-between px-2.5 py-1 bg-slate-900/95 text-[10px] border-t border-slate-800">
-                  <span className={backChecklist?.spineNeutrality?.type === 'good' ? "text-[#10B981] font-bold" : "text-[#F59E0B] font-bold"}>
-                    Spine: {backChecklist?.spineNeutrality?.status || 'Active'}
-                  </span>
-                  <span className={backChecklist?.scapularRetraction?.type === 'good' ? "text-[#38BDF8] font-bold" : "text-[#F59E0B] font-bold"}>
-                    Scapula: {backChecklist?.scapularRetraction?.status || 'Active'}
-                  </span>
-                </div>
-              </div>
-            )}
-
             {/* Overlay toggle buttons (Minimal default, opt-in Target Ghost & Advanced HUD) */}
             <div className="absolute bottom-4 right-4 z-20 flex items-center gap-2">
               <button
@@ -1888,9 +1913,13 @@ export default function LiveCoachSession({
             </div>
           </div>
 
-          {/* SCREEN 2: DEDICATED SEPARATE BACK CAMERA SCREEN (Phone #2 - Split Screen Mode) */}
-          {isSecondaryConnected && dualViewMode === 'split' && (
-            <div className="relative w-full rounded-3xl overflow-hidden bg-[#0F172A] border-2 border-[#38BDF8]/40 shadow-xl flex flex-col justify-between transition-all duration-300 aspect-video min-h-[380px]">
+          {/* SCREEN 2: DEDICATED SEPARATE BACK CAMERA SCREEN (Phone #2 Dual Tab - Never inside Screen 1) */}
+          {isDualScreenOpen && dualViewMode !== 'tab1' && (
+            <div className={`relative w-full rounded-3xl overflow-hidden bg-[#0F172A] border-2 border-[#38BDF8]/45 shadow-xl flex flex-col justify-between transition-all duration-300 ${
+              isBigScreen || dualViewMode === 'tab2'
+                ? 'h-[78vh] min-h-[600px]'
+                : 'min-h-[460px] lg:h-[62vh]'
+            }`}>
               
               {/* Screen 2 Top Header Bar */}
               <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900/95 border-b border-slate-800 text-white select-none z-10 flex-wrap gap-2">
@@ -1900,70 +1929,141 @@ export default function LiveCoachSession({
                   </div>
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-bold leading-tight">
-                      <span>Back View (Phone #2)</span>
-                      <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse ml-0.5 shrink-0" />
+                      <span>Screen 2 • Back View (Phone #2)</span>
+                      <span className={`w-2 h-2 rounded-full ml-0.5 shrink-0 ${
+                        isSecondaryConnected ? 'bg-[#10B981] animate-pulse' : 'bg-amber-400 animate-pulse'
+                      }`} />
                     </div>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      Session: {dualCameraSessionId}
+                      Join Code: {dualCameraSessionId} • {isSecondaryConnected ? 'Streaming Live' : 'Awaiting Device'}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono text-[#38BDF8] bg-sky-950/80 px-2.5 py-0.5 rounded-full border border-sky-800/60 font-semibold">
-                    ● {syncDeltaMs}ms sync
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setDualViewMode('pip')}
-                    className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
-                    title="Switch to compact Picture-in-Picture mode"
-                  >
-                    <Minimize2 className="w-3 h-3" />
-                    <span>PIP Mode</span>
-                  </button>
+                  {isSecondaryConnected ? (
+                    <>
+                      <span className="text-[11px] font-mono text-[#38BDF8] bg-sky-950/80 px-2.5 py-0.5 rounded-full border border-sky-800/60 font-semibold">
+                        ● {syncDeltaMs}ms sync
+                      </span>
+                      {!isCalibrated && (
+                        <button
+                          type="button"
+                          onClick={() => dualCameraClient.startCountdown(3)}
+                          className="px-3 py-1 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          Sync Start
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDualCameraModalOpen(true);
+                        dualCameraClient.createSession(exercise.id, dualCameraSessionId);
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Open Server URL & Fullscreen QR Options"
+                    >
+                      <Settings className="w-3 h-3" />
+                      <span>QR / Server URL</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      dualCameraClient.send({ type: 'leave_session' });
-                      setIsSecondaryConnected(false);
-                      isSecondaryConnectedRef.current = false;
-                      lastSecondaryLandmarksRef.current = null;
-                      secondaryImageRef.current = null;
-                      voiceCoach.speak('Back camera disconnected.');
+                      if (isSecondaryConnected) {
+                        dualCameraClient.send({ type: 'leave_session' });
+                        setIsSecondaryConnected(false);
+                        isSecondaryConnectedRef.current = false;
+                        lastSecondaryLandmarksRef.current = null;
+                        secondaryImageRef.current = null;
+                        voiceCoach.speak('Back camera disconnected.');
+                      }
+                      setIsDualScreenOpen(false);
+                      isDualScreenOpenRef.current = false;
                     }}
                     className="p-1 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
-                    title="Disconnect Phone #2"
-                    aria-label="Disconnect Phone #2"
+                    title={isSecondaryConnected ? "Disconnect & Close Screen 2" : "Close Screen 2"}
+                    aria-label="Close Screen 2"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
-              {/* Screen 2 Canvas Viewport */}
-              <div className="relative flex-1 w-full bg-[#020617] overflow-hidden flex items-center justify-center">
-                <canvas
-                  ref={secondaryCanvasRef}
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              {/* Screen 2 Main Body: Live Stream when connected OR Direct Pairing Studio when waiting */}
+              {isSecondaryConnected ? (
+                <div className="relative flex-1 w-full bg-[#020617] overflow-hidden flex items-center justify-center">
+                  <canvas
+                    ref={secondaryCanvasRef}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="relative flex-1 w-full bg-gradient-to-br from-[#0F172A] via-[#131C33] to-[#020617] flex flex-col items-center justify-center p-6 text-center text-white overflow-y-auto">
+                  <div className="max-w-md w-full flex flex-col items-center gap-4">
+                    <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-400/30 text-[11px] font-semibold text-sky-300">
+                      <span className={`w-2 h-2 rounded-full ${isWsConnected ? 'bg-[#10B981]' : 'bg-amber-400 animate-pulse'}`} />
+                      <span>{isWsConnected ? 'Sync Relay Connected & Ready' : 'Connecting to Sync Relay...'}</span>
+                    </div>
 
-              {/* Screen 2 Biomechanical Posture Checklist Bar */}
+                    <div className="flex flex-col sm:flex-row items-center gap-5 bg-slate-900/80 border border-slate-700/70 p-4 sm:p-5 rounded-3xl shadow-2xl w-full justify-center">
+                      <div className="bg-white p-2 rounded-2xl shrink-0 shadow-md">
+                        {inlineQrUrl ? (
+                          <img src={inlineQrUrl} alt="Scan with Phone #2" className="w-32 h-32 rounded-xl" />
+                        ) : (
+                          <div className="w-32 h-32 flex items-center justify-center bg-slate-100 rounded-xl">
+                            <RefreshCw className="w-6 h-6 text-[#7F00FF] animate-spin" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col items-center sm:items-start gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Scan QR or Enter Code on Phone #2
+                        </span>
+                        <div className="px-4 py-2 rounded-2xl bg-slate-950 border-2 border-[#38BDF8] font-mono text-2xl font-black text-white tracking-widest shadow-inner">
+                          {dualCameraSessionId}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(dualCameraSessionId).catch(() => {});
+                            setCopiedJoinCode(true);
+                            setTimeout(() => setCopiedJoinCode(false), 2000);
+                          }}
+                          className="px-3.5 py-1.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          {copiedJoinCode ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{copiedJoinCode ? 'Code Copied!' : 'Copy Join Code'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-relaxed max-w-sm">
+                      Open this app on your 2nd phone and tap <strong className="text-white">Join 2nd Cam</strong> or scan the QR code. Its live camera & 3D exoskeleton will appear in this separate screen.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Screen 2 Footer Status Bar */}
               <div className="flex items-center justify-between px-4 py-2 bg-slate-900/95 text-xs border-t border-slate-800/90 flex-wrap gap-2 z-10">
                 <div className="flex items-center gap-3">
                   <span className={backChecklist?.spineNeutrality?.type === 'good' ? "text-[#10B981] font-bold flex items-center gap-1" : "text-[#F59E0B] font-bold flex items-center gap-1"}>
                     <span>Spine:</span>
-                    <span>{backChecklist?.spineNeutrality?.status || 'Correct (0° Tilt)'}</span>
+                    <span>{isSecondaryConnected ? (backChecklist?.spineNeutrality?.status || 'Correct (0° Tilt)') : 'Waiting'}</span>
                   </span>
                   <span className={backChecklist?.scapularRetraction?.type === 'good' ? "text-[#38BDF8] font-bold flex items-center gap-1" : "text-[#F59E0B] font-bold flex items-center gap-1"}>
                     <span>Scapula:</span>
-                    <span>{backChecklist?.scapularRetraction?.status || 'Active'}</span>
+                    <span>{isSecondaryConnected ? (backChecklist?.scapularRetraction?.status || 'Active') : 'Waiting'}</span>
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
-                  <span>Real-Time 3D Exoskeleton</span>
+                  <span>Separate 2nd Camera Screen</span>
                 </div>
               </div>
 
@@ -1971,124 +2071,130 @@ export default function LiveCoachSession({
           )}
         </div>
 
-          {/* Live Real-time AI Coach Cue (Positioned Outside Camera Screen) */}
-          {coachMessage && (
-            <div className="calm-card p-3 sm:p-3.5 flex items-center gap-3 border border-[#E2D9F3] shadow-sm animate-fade-in">
-              <div className="w-8 h-8 rounded-full bg-[#EDE9FE] text-[#7F00FF] flex items-center justify-center shrink-0 shadow-sm">
-                <Sparkles className="w-4 h-4 text-[#7F00FF]" />
+          {/* Live Real-time AI Coach Cue + Camera Controls Row */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
+            {coachMessage && (
+              <div className="xl:col-span-5 calm-card p-3 sm:p-3.5 flex items-center gap-3 border border-[#E2D9F3] shadow-sm animate-fade-in">
+                <div className="w-8 h-8 rounded-full bg-[#EDE9FE] text-[#7F00FF] flex items-center justify-center shrink-0 shadow-sm">
+                  <Sparkles className="w-4 h-4 text-[#7F00FF]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-bold text-[#7F00FF] uppercase tracking-wider block">
+                    AI Real-Time Coach Cue
+                  </span>
+                  <p className="text-xs sm:text-sm font-semibold text-[#2F3159] leading-snug">
+                    {coachMessage}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <span className="text-[10px] font-bold text-[#7F00FF] uppercase tracking-wider block">
-                  AI Real-Time Coach Cue
+            )}
+
+            {/* Camera Switcher & Status Bar */}
+            <div className={`${coachMessage ? 'xl:col-span-7' : 'xl:col-span-12'} calm-surface p-3 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#696C92]`}>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#7F00FF] shrink-0" />
+                <span className="font-medium text-[#2F3159]">
+                  {isSecondaryConnected
+                    ? `Dual Tracking Active (${dualCameraSessionId})`
+                    : isDualScreenOpen
+                      ? 'Dual Tab Ready — Pair Phone #2'
+                      : isSquatExercise
+                        ? 'Front View (Hip Depth)'
+                        : 'Side Profile (Elbow Angle)'}
                 </span>
-                <p className="text-xs sm:text-sm font-semibold text-[#2F3159] leading-snug">
-                  {coachMessage}
-                </p>
               </div>
-            </div>
-          )}
 
-          {/* Camera Switcher & Status Bar */}
-          <div className="calm-surface p-3.5 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-[#696C92]">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#7F00FF]" />
-              <span>
-                {isSecondaryConnected
-                  ? `Dual Tracking Active: Front View + Synchronized Back View (${dualCameraSessionId})`
-                  : includeBackCheck 
-                    ? 'Dual Tracking Active: Front View + Optional Back View' 
-                    : isSquatExercise
-                      ? 'Front View Active (Hip Descent Tracking)'
-                      : 'Side Profile Active (Elbow Angle Tracking)'}
-              </span>
-            </div>
-
-            {/* Device Switcher / Reconnect Actions */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Dual-Camera Pairing Action Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsDualCameraModalOpen(true);
-                  dualCameraClient.createSession(exercise.id, dualCameraSessionId);
-                }}
-                className={`px-3.5 py-1.5 rounded-full font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 touch-manipulation min-h-[34px] cursor-pointer ${
-                  isSecondaryConnected
-                    ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
-                    : 'bg-[#EDE9FE] hover:bg-[#DDD6FE] text-[#7F00FF]'
-                }`}
-                title="Pair phone #2 as synchronized back-view camera"
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>{isSecondaryConnected ? `Phone #2 Synced (${dualCameraSessionId})` : 'Pair 2nd Phone (Back View)'}</span>
-              </button>
-
-              {/* Touch-Friendly Mobile & Desktop Switch Camera Button */}
-              {!isDemoStream && (
+              {/* Device Switcher / Reconnect Actions */}
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={handleSwitchCamera}
-                  disabled={isLoadingCamera}
-                  className="px-3.5 py-1.5 rounded-full bg-[#7F00FF] hover:bg-[#6E00DE] active:scale-95 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 touch-manipulation min-h-[34px] cursor-pointer"
-                  title={`Switch to ${facingMode === 'user' ? 'rear' : 'front'} camera`}
-                  aria-label="Switch camera"
+                  onClick={() => {
+                    setIsDualScreenOpen(true);
+                    isDualScreenOpenRef.current = true;
+                    setDualViewMode('split');
+                    dualViewModeRef.current = 'split';
+                    dualCameraClient.createSession(exercise.id, dualCameraSessionId);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 touch-manipulation min-h-[34px] cursor-pointer ${
+                    isSecondaryConnected
+                      ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
+                      : 'bg-[#EDE9FE] hover:bg-[#DDD6FE] text-[#7F00FF]'
+                  }`}
+                  title="Open 2nd camera screen / pair Phone #2"
                 >
-                  <SwitchCamera className={`w-3.5 h-3.5 ${isLoadingCamera ? 'animate-spin' : ''}`} />
-                  <span>Switch Camera ({facingMode === 'user' ? 'Rear' : 'Front'})</span>
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{isSecondaryConnected ? `Phone #2 Synced` : (isDualScreenOpen ? '2nd Screen Open' : 'Add 2nd Screen')}</span>
                 </button>
-              )}
 
-              {availableDevices.length > 1 && (
-                <div className="flex items-center gap-1.5 bg-[#FFFFFF] px-2.5 py-1 rounded-full border border-[#E2D9F3]">
-                  <SwitchCamera className="w-3.5 h-3.5 text-[#7F00FF]" />
-                  <select
-                    value={selectedDeviceId}
-                    onChange={(e) => {
-                      const newDevId = e.target.value;
-                      setSelectedDeviceId(newDevId);
-                      const chosen = availableDevices.find(d => d.deviceId === newDevId);
-                      const lbl = (chosen?.label || '').toLowerCase();
-                      const isBack = ['back', 'rear', 'environment', 'outer'].some(k => lbl.includes(k));
-                      const isFront = ['front', 'user', 'selfie', 'facetime'].some(k => lbl.includes(k));
-                      const newFacing = isBack ? 'environment' : (isFront ? 'user' : facingMode);
-                      startCamera(newDevId, newFacing);
-                    }}
-                    className="bg-transparent text-[11px] font-semibold text-[#2F3159] focus:outline-none cursor-pointer"
+                {!isDemoStream && (
+                  <button
+                    type="button"
+                    onClick={handleSwitchCamera}
+                    disabled={isLoadingCamera}
+                    className="px-3.5 py-1.5 rounded-full bg-[#7F00FF] hover:bg-[#6E00DE] active:scale-95 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 touch-manipulation min-h-[34px] cursor-pointer"
+                    title={`Switch to ${facingMode === 'user' ? 'rear' : 'front'} camera`}
+                    aria-label="Switch camera"
                   >
-                    {availableDevices.map(dev => (
-                      <option key={dev.deviceId} value={dev.deviceId}>
-                        {dev.label || `Camera ${dev.deviceId.slice(0, 4)}`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                    <SwitchCamera className={`w-3.5 h-3.5 ${isLoadingCamera ? 'animate-spin' : ''}`} />
+                    <span>Switch ({facingMode === 'user' ? 'Rear' : 'Front'})</span>
+                  </button>
+                )}
 
-              <button
-                onClick={() => startCamera(selectedDeviceId, facingMode)}
-                className="px-3 py-1 rounded-full bg-[#F3F0FF] hover:bg-[#EDE9FE] text-[#2F3159] font-semibold text-[11px] transition-colors cursor-pointer"
-              >
-                Reconnect Camera
-              </button>
+                {availableDevices.length > 1 && (
+                  <div className="flex items-center gap-1.5 bg-[#FFFFFF] px-2.5 py-1 rounded-full border border-[#E2D9F3]">
+                    <SwitchCamera className="w-3.5 h-3.5 text-[#7F00FF]" />
+                    <select
+                      value={selectedDeviceId}
+                      onChange={(e) => {
+                        const newDevId = e.target.value;
+                        setSelectedDeviceId(newDevId);
+                        const chosen = availableDevices.find(d => d.deviceId === newDevId);
+                        const lbl = (chosen?.label || '').toLowerCase();
+                        const isBack = ['back', 'rear', 'environment', 'outer'].some(k => lbl.includes(k));
+                        const isFront = ['front', 'user', 'selfie', 'facetime'].some(k => lbl.includes(k));
+                        const newFacing = isBack ? 'environment' : (isFront ? 'user' : facingMode);
+                        startCamera(newDevId, newFacing);
+                      }}
+                      className="bg-transparent text-[11px] font-semibold text-[#2F3159] focus:outline-none cursor-pointer max-w-[140px]"
+                    >
+                      {availableDevices.map(dev => (
+                        <option key={dev.deviceId} value={dev.deviceId}>
+                          {dev.label || `Camera ${dev.deviceId.slice(0, 4)}`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-              <button
-                onClick={startDemoSimulation}
-                className="px-3 py-1 rounded-full bg-[#F3F0FF] hover:bg-[#EDE9FE] text-[#2F3159] font-semibold text-[11px] transition-colors cursor-pointer"
-              >
-                Use Practice Demo Clip
-              </button>
+                <button
+                  onClick={() => startCamera(selectedDeviceId, facingMode)}
+                  className="px-3 py-1.5 rounded-full bg-[#F3F0FF] hover:bg-[#EDE9FE] text-[#2F3159] font-semibold text-[11px] transition-colors cursor-pointer"
+                >
+                  Reconnect
+                </button>
+
+                <button
+                  onClick={startDemoSimulation}
+                  className="px-3 py-1.5 rounded-full bg-[#F3F0FF] hover:bg-[#EDE9FE] text-[#2F3159] font-semibold text-[11px] transition-colors cursor-pointer"
+                >
+                  Demo Clip
+                </button>
+              </div>
             </div>
           </div>
 
         </div>
 
-        {/* Right Column: Live Movement Check & Rep Counter (Spans 4 cols in Standard, or 12 cols responsive grid below in Big Screen / Dual Screen) */}
-        <div className={isBigScreen || (isSecondaryConnected && dualViewMode === 'split') ? "lg:col-span-12 grid grid-cols-1 md:grid-cols-3 gap-5 mt-2" : "lg:col-span-4 flex flex-col gap-5"}>
+        {/* Right Side Panel (Single Mode) OR Full-Width 4-Column Studio Dashboard (Dual Screen / Big Screen) */}
+        <div className={isBigScreen || isDualScreenOpen
+          ? "lg:col-span-12 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch"
+          : "lg:col-span-4 xl:col-span-3 flex flex-col gap-3.5"
+        }>
           
           {/* ========================================================================= */}
           {/* REPETITION COUNTER CARD (VALID REPS VS INVALID REPS BREAKDOWN)            */}
           {/* ========================================================================= */}
-          <div className="calm-card p-6 text-center">
+          <div className="calm-card p-5 text-center flex flex-col justify-between">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#696C92]">
                 Verified Repetitions
@@ -2257,7 +2363,9 @@ export default function LiveCoachSession({
 
           {/* REAL-TIME REP-BY-REP LEDGER FEED */}
           {repsLedger.length > 0 && (
-            <div className="calm-card p-4 flex flex-col gap-2 max-h-56 overflow-y-auto animate-fade-in">
+            <div className={`calm-card p-4 flex flex-col gap-2 max-h-56 overflow-y-auto animate-fade-in ${
+              isBigScreen || isDualScreenOpen ? 'md:col-span-2 xl:col-span-4 order-last' : ''
+            }`}>
               <div className="flex items-center justify-between border-b border-[#E2D9F3] pb-2">
                 <span className="text-xs font-bold text-[#2F3159] uppercase tracking-wider flex items-center gap-1.5">
                   <Award className="w-3.5 h-3.5 text-[#7F00FF]" />
@@ -2265,7 +2373,7 @@ export default function LiveCoachSession({
                 </span>
                 <span className="text-[10px] text-[#16A34A] font-semibold">Live Score</span>
               </div>
-              <div className="space-y-1.5">
+              <div className={isBigScreen || isDualScreenOpen ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2" : "space-y-1.5"}>
                 {repsLedger.filter(r => r != null && typeof r === 'object').slice().reverse().map((rep, idx) => {
                   const repNum = rep?.repNumber ?? (repsLedger.length - idx);
                   const score = rep?.score ?? 80;
@@ -2311,130 +2419,167 @@ export default function LiveCoachSession({
           )}
 
           {/* Live Movement Check Checklist */}
-          <div className="calm-card p-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-[#2F3159] uppercase tracking-wider">
-                Live Movement Checks
-              </span>
-              <span className="text-[10px] text-[#16A34A] font-semibold">Active</span>
-            </div>
-
-            {/* Front View Checks (Always Active) */}
+          <div className="calm-card p-5 flex flex-col justify-between gap-2.5">
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#7F00FF] block">
-                  Front / Profile Checks
+              <div className="flex items-center justify-between border-b border-[#E2D9F3] pb-2">
+                <span className="text-xs font-bold text-[#2F3159] uppercase tracking-wider">
+                  Live Movement Checks
                 </span>
-                <span className="text-[9px] px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#2F3159] font-semibold">
-                  Always Active
+                <span className="text-[10px] text-[#16A34A] font-semibold px-2 py-0.5 rounded-full bg-[#DCFCE7]">
+                  Active
                 </span>
               </div>
-              
-              {Object.entries(frontChecklist).map(([key, item]) => (
-                <div
-                  key={key}
-                  className="p-3 rounded-2xl bg-[#FFFFFF] border border-[#E2D9F3] flex items-center justify-between"
+
+              {/* Front View Checks (Always Active) */}
+              <div className="space-y-1.5">
+                {Object.entries(frontChecklist).map(([key, item]) => (
+                  <div
+                    key={key}
+                    className="px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#E2D9F3] flex items-center justify-between gap-2"
+                  >
+                    <span className="text-xs font-semibold text-[#2F3159] truncate">
+                      {item.label}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                      item.type === 'good'
+                        ? 'bg-[#DCFCE7] text-[#16A34A] border border-[#BBF7D0]'
+                        : 'bg-[#FFF8E1] text-[#D97706] border border-[#FFE082]'
+                    }`}>
+                      {item.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Back View Checks (Optional Toggle & Dual Screen Shortcut) */}
+            <div className="pt-2.5 border-t border-[#E2D9F3] flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#696C92] block">
+                  Back View Checks
+                </span>
+                <span className="text-[10px] text-[#696C92]">
+                  {isSecondaryConnected
+                    ? `Screen 2 Synced (${dualCameraSessionId})`
+                    : includeBackCheck ? 'Posterior check ON' : 'Optional (OFF)'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDualScreenOpen(true);
+                    isDualScreenOpenRef.current = true;
+                    setDualViewMode('split');
+                    dualViewModeRef.current = 'split';
+                    dualCameraClient.createSession(exercise.id, dualCameraSessionId);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-all cursor-pointer ${
+                    isSecondaryConnected
+                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#16A34A]'
+                      : 'bg-[#EDE9FE] border-[#7F00FF] text-[#7F00FF] hover:bg-[#DDD6FE]'
+                  }`}
+                  title="Open 2nd screen for back camera view"
                 >
-                  <span className="text-xs font-semibold text-[#2F3159]">
-                    {item.label}
-                  </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                    item.type === 'good'
-                      ? 'bg-[#DCFCE7] text-[#16A34A] border border-[#BBF7D0]'
-                      : 'bg-[#FFF8E1] text-[#D97706] border border-[#FFE082]'
-                  }`}>
-                    {item.status}
-                  </span>
-                </div>
-              ))}
-            </div>
+                  <Smartphone className="w-3 h-3" />
+                  <span>{isSecondaryConnected ? 'Synced' : '2nd Screen'}</span>
+                </button>
 
-            {/* Back View Checks (Optional Toggle & Dual Phone Pairing) */}
-            <div className="space-y-2 pt-2 border-t border-[#E2D9F3]">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#696C92] block">
-                    Back View Checks (Optional)
-                  </span>
-                  <span className="text-[10px] text-[#696C92]">
-                    {isSecondaryConnected
-                      ? `Phone #2 Connected (${dualCameraSessionId})`
-                      : includeBackCheck ? 'Posterior alignment enabled' : 'Optional posterior check is OFF'}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsDualCameraModalOpen(true);
-                      dualCameraClient.createSession(exercise.id, dualCameraSessionId);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-all ${
-                      isSecondaryConnected
-                        ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#16A34A]'
-                        : 'bg-[#EDE9FE] border-[#7F00FF] text-[#7F00FF] hover:bg-[#DDD6FE]'
-                    }`}
-                    title="Pair second phone for back camera view"
-                  >
-                    <Smartphone className="w-3 h-3" />
-                    <span>{isSecondaryConnected ? 'Phone #2 Synced' : 'Pair Phone #2'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => setIncludeBackCheck(!includeBackCheck)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-all ${
-                      includeBackCheck
-                        ? 'bg-[#EDE9FE] border-[#7F00FF] text-[#2F3159]'
-                        : 'bg-[#FFFFFF] border-[#E2D9F3] text-[#696C92]'
-                    }`}
-                  >
-                    {includeBackCheck ? <ToggleRight className="w-3.5 h-3.5 text-[#16A34A]" /> : <ToggleLeft className="w-3.5 h-3.5" />}
-                    <span>{includeBackCheck ? 'Enabled' : 'Optional (Off)'}</span>
-                  </button>
-                </div>
+                <button
+                  onClick={() => setIncludeBackCheck(!includeBackCheck)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-all cursor-pointer ${
+                    includeBackCheck
+                      ? 'bg-[#EDE9FE] border-[#7F00FF] text-[#2F3159]'
+                      : 'bg-[#FFFFFF] border-[#E2D9F3] text-[#696C92]'
+                  }`}
+                >
+                  {includeBackCheck ? <ToggleRight className="w-3.5 h-3.5 text-[#16A34A]" /> : <ToggleLeft className="w-3.5 h-3.5" />}
+                  <span>{includeBackCheck ? 'On' : 'Off'}</span>
+                </button>
               </div>
             </div>
           </div>
 
-          {/* Coach Voice Preferences Card */}
-          <div className="calm-card p-5 text-xs flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-[#2F3159]">Web Speech Audio Coach</span>
-              <button
-                onClick={() => setShowSettings(!showSettings)}
-                className="p-1 text-[#696C92] hover:text-[#2F3159]"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
+          {/* Session Controls, Audio Coach & Finish CTA Card */}
+          <div className="calm-card p-5 text-xs flex flex-col justify-between gap-3">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-[#E2D9F3] pb-2">
+                <span className="font-bold text-[#2F3159] uppercase tracking-wider text-xs">
+                  Session Studio & Audio
+                </span>
+                <button
+                  onClick={() => setShowSettings(!showSettings)}
+                  className="p-1 text-[#696C92] hover:text-[#2F3159] cursor-pointer"
+                  title="Audio coach settings"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-[#FFFFFF] border border-[#E2D9F3] flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-[#2F3159] block">Web Speech Coach</span>
+                  <span className="text-[11px] text-[#696C92]">
+                    {coachPrefs.voiceEnabled ? 'Voice guidance active' : 'Audio muted'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updated = { ...coachPrefs, voiceEnabled: !coachPrefs.voiceEnabled };
+                    setCoachPrefs(updated);
+                    saveCoachPreferences(updated);
+                  }}
+                  className={`px-3 py-1 rounded-full font-bold text-[11px] border transition-colors cursor-pointer ${
+                    coachPrefs.voiceEnabled
+                      ? 'bg-[#EDE9FE] border-[#7F00FF] text-[#7F00FF]'
+                      : 'bg-[#F3F4F6] border-[#E5E7EB] text-[#696C92]'
+                  }`}
+                >
+                  {coachPrefs.voiceEnabled ? 'Mute' : 'Enable'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBigScreen(!isBigScreen)}
+                  className="py-2 px-3 rounded-xl bg-[#F3F0FF] hover:bg-[#EDE9FE] text-[#2F3159] font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {isBigScreen ? <Minimize2 className="w-3.5 h-3.5 text-[#7F00FF]" /> : <Maximize2 className="w-3.5 h-3.5 text-[#7F00FF]" />}
+                  <span>{isBigScreen ? 'Normal Size' : 'Expand View'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={exportSessionDataJSON}
+                  className="py-2 px-3 rounded-xl bg-[#F3F0FF] hover:bg-[#EDE9FE] text-[#2F3159] font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#7F00FF]" />
+                  <span>Export JSON</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between text-[#696C92]">
-              <span>Speech Coaching:</span>
-              <span className="font-semibold text-[#2F3159]">
-                {coachPrefs.voiceEnabled ? 'Gentle Speech Active' : 'Muted'}
-              </span>
-            </div>
+            {/* Finish Workout CTA */}
+            <button
+              onClick={handleFinishAndSummarize}
+              disabled={isAiEvaluating}
+              className="w-full py-3.5 rounded-full font-bold text-xs bg-[#7F00FF] hover:bg-[#6E00DE] text-white shadow-md flex items-center justify-center gap-2 transition-all hover:scale-[1.01] disabled:opacity-50 cursor-pointer"
+            >
+              {isAiEvaluating ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Generating AI Review...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Finish & View OpenAI Report</span>
+                </>
+              )}
+            </button>
           </div>
-
-          {/* Finish Workout CTA */}
-          <button
-            onClick={handleFinishAndSummarize}
-            disabled={isAiEvaluating}
-            className="w-full py-4 rounded-full font-bold text-xs bg-[#7F00FF] hover:bg-[#6E00DE] text-white shadow-md flex items-center justify-center gap-2 transition-all hover:scale-[1.01] disabled:opacity-50"
-          >
-            {isAiEvaluating ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Generating AI Biomechanical Review...</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Finish Practice & View OpenAI Report</span>
-              </>
-            )}
-          </button>
 
         </div>
 
